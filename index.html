@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Control Carrito IoT — ISC 8</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+<style>
+/* ─── Reset & base ─────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:       #0d1117;
+  --surface:  #161b22;
+  --border:   #30363d;
+  --accent:   #238636;
+  --accent2:  #1f6feb;
+  --danger:   #da3633;
+  --text:     #e6edf3;
+  --muted:    #8b949e;
+  --green:    #3fb950;
+  --yellow:   #d29922;
+  --radius:   10px;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  padding: 12px;
+}
+
+/* ─── Header ───────────────────────────────────────────────────── */
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 520px;
+  margin: 0 auto 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+header h1 { font-size: 15px; font-weight: 600; letter-spacing: .3px; }
+header small { font-size: 11px; color: var(--muted); }
+
+#pill-estado {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: #21262d;
+  border: 1px solid var(--border);
+  transition: color .3s;
+}
+#dot { width: 8px; height: 8px; border-radius: 50%; background: var(--yellow); transition: background .3s; }
+
+/* ─── Cards ────────────────────────────────────────────────────── */
+.card {
+  max-width: 520px;
+  margin: 0 auto 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+.card-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+/* ─── Cámara ───────────────────────────────────────────────────── */
+#cam-wrap {
+  position: relative;
+  background: #000;
+  border-radius: 7px;
+  overflow: hidden;
+  aspect-ratio: 16/9;
+  width: 100%;
+}
+#cam-iframe { width: 100%; height: 100%; border: none; display: block; }
+#cam-overlay {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 8px;
+  background: rgba(0,0,0,.75);
+  font-size: 13px; color: var(--muted);
+}
+#cam-overlay .ico { font-size: 32px; }
+#cam-overlay.hidden { display: none; }
+
+.row-input {
+  display: flex; gap: 6px; margin-top: 8px;
+}
+.row-input input {
+  flex: 1;
+  background: #0d1117;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+  padding: 6px 10px;
+  outline: none;
+}
+.row-input input:focus { border-color: var(--accent2); }
+.row-input button, .btn-primary {
+  background: var(--accent2);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.row-input button:hover, .btn-primary:hover { filter: brightness(1.15); }
+
+/* ─── Controles (d-pad) ─────────────────────────────────────────── */
+.dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 72px);
+  grid-template-rows: repeat(3, 72px);
+  gap: 7px;
+  justify-content: center;
+}
+.btn-dir {
+  width: 72px; height: 72px;
+  font-size: 24px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  background: #21262d;
+  color: var(--text);
+  transition: background .1s, transform .1s;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.btn-dir:active, .btn-dir.pressed {
+  background: var(--accent2);
+  transform: scale(.93);
+}
+.btn-stop {
+  background: #2d1515 !important;
+  border-color: var(--danger) !important;
+  color: var(--danger) !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+}
+.btn-stop:active, .btn-stop.pressed {
+  background: var(--danger) !important;
+  color: #fff !important;
+}
+.ghost { visibility: hidden; }
+
+/* ─── GPS ──────────────────────────────────────────────────────── */
+.gps-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.gps-cell {
+  background: #0d1117;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+  text-align: center;
+}
+.gps-cell .lbl { font-size: 9px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+.gps-cell .val { font-size: 17px; font-weight: 700; color: var(--green); margin-top: 3px; font-variant-numeric: tabular-nums; }
+
+#mapa-wrap {
+  width: 100%;
+  height: 200px;
+  background: #0d1117;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+  position: relative;
+}
+#mapa-iframe { width: 100%; height: 100%; border: none; display: block; }
+#mapa-ph {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 5px; color: var(--muted); font-size: 13px;
+}
+#mapa-ph span { font-size: 28px; }
+#mapa-link {
+  display: none;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--accent2);
+  text-decoration: none;
+  text-align: center;
+}
+#mapa-link:hover { text-decoration: underline; }
+
+/* ─── Log ──────────────────────────────────────────────────────── */
+#log {
+  max-height: 90px;
+  overflow-y: auto;
+  font-size: 11px;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  color: var(--muted);
+}
+.l-cmd  { color: #79c0ff; }
+.l-gps  { color: var(--green); }
+.l-err  { color: #ffa198; }
+.l-ok   { color: var(--green); }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div>
+    <h1>Carrito IoT</h1>
+    <small>Instrumentación ISC 8 · 2026</small>
+  </div>
+  <div id="pill-estado">
+    <div id="dot"></div>
+    <span id="estado-txt">Conectando...</span>
+  </div>
+</header>
+
+<!-- CÁMARA (VDO.Ninja) -->
+<div class="card">
+  <div class="card-label">📷 Cámara en vivo — VDO.Ninja</div>
+  <div id="cam-wrap">
+    <iframe id="cam-iframe" allow="camera;microphone;autoplay" allowfullscreen></iframe>
+    <div id="cam-overlay">
+      <div class="ico">📡</div>
+      <span>Sin señal de cámara</span>
+      <small style="font-size:11px;color:#555;text-align:center;padding:0 20px">
+        Ingresa la Room ID de VDO.Ninja y pulsa Conectar
+      </small>
+    </div>
+  </div>
+  <div class="row-input" style="margin-top:8px">
+    <input id="vdo-room" type="text" placeholder="Room ID de VDO.Ninja (ej: carrito2026)" value="">
+    <button onclick="conectarCamara()">Conectar</button>
+  </div>
+  <div style="font-size:10px;color:var(--muted);margin-top:4px">
+    En tu celular: ve a <b>vdo.ninja</b> → Crear sala → comparte el Room ID aquí
+  </div>
+</div>
+
+<!-- CONTROLES -->
+<div class="card">
+  <div class="card-label">🕹️ Control — también puedes usar las flechas del teclado</div>
+  <div class="dpad">
+    <div class="ghost"></div>
+    <button class="btn-dir" id="btn-adelante"
+      ontouchstart="presionar('adelante',this)" ontouchend="soltar(this)"
+      onclick="enviar('adelante')">▲</button>
+    <div class="ghost"></div>
+
+    <button class="btn-dir" id="btn-izquierda"
+      ontouchstart="presionar('izquierda',this)" ontouchend="soltar(this)"
+      onclick="enviar('izquierda')">◀</button>
+    <button class="btn-dir btn-stop" id="btn-detener"
+      onclick="enviar('detener')">STOP</button>
+    <button class="btn-dir" id="btn-derecha"
+      ontouchstart="presionar('derecha',this)" ontouchend="soltar(this)"
+      onclick="enviar('derecha')">▶</button>
+
+    <div class="ghost"></div>
+    <button class="btn-dir" id="btn-atras"
+      ontouchstart="presionar('atras',this)" ontouchend="soltar(this)"
+      onclick="enviar('atras')">▼</button>
+    <div class="ghost"></div>
+  </div>
+</div>
+
+<!-- GPS -->
+<div class="card">
+  <div class="card-label">🛰️ GPS en tiempo real</div>
+  <div class="gps-grid">
+    <div class="gps-cell"><div class="lbl">Latitud</div><div class="val" id="lat">—</div></div>
+    <div class="gps-cell"><div class="lbl">Longitud</div><div class="val" id="lng">—</div></div>
+    <div class="gps-cell"><div class="lbl">Satélites</div><div class="val" id="sat">—</div></div>
+  </div>
+  <div id="mapa-wrap">
+    <iframe id="mapa-iframe" src="" title="Mapa GPS"></iframe>
+    <div id="mapa-ph">
+      <span>🗺️</span>
+      Esperando coordenadas GPS...
+    </div>
+  </div>
+  <a id="mapa-link" href="#" target="_blank">Ver en Google Maps ↗</a>
+</div>
+
+<!-- LOG -->
+<div class="card">
+  <div class="card-label">📋 Actividad</div>
+  <div id="log"></div>
+</div>
+
+<!-- ================================================================
+     SCRIPTS
+     ================================================================ -->
+<script>
+// ── Utilidades ──────────────────────────────────────────────────────
+function addLog(msg, cls='') {
+  const box = document.getElementById('log');
+  const ts  = new Date().toTimeString().slice(0,8);
+  const d   = document.createElement('div');
+  d.className = cls;
+  d.textContent = `[${ts}] ${msg}`;
+  box.insertBefore(d, box.firstChild);
+  while (box.children.length > 40) box.removeChild(box.lastChild);
+}
+
+function setEstado(txt, color) {
+  document.getElementById('estado-txt').textContent = txt;
+  document.getElementById('estado-txt').style.color  = color;
+  document.getElementById('dot').style.background    = color;
+}
+
+// ── MQTT ─────────────────────────────────────────────────────────────
+const BROKER    = 'broker.hivemq.com';
+const PORT      = 8000;
+const T_CONTROL = 'mrodr_carrito/control';
+const T_TELEM   = 'mrodr_carrito/telemetria';
+
+let mqtt = new Paho.MQTT.Client(
+  BROKER, PORT,
+  'web_carrito_' + Math.random().toString(36).slice(2,8)
+);
+
+mqtt.onConnectionLost = () => {
+  setEstado('Desconectado · reintentando…', '#f0883e');
+  addLog('MQTT desconectado', 'l-err');
+  setTimeout(conectarMQTT, 5000);
+};
+
+mqtt.onMessageArrived = (msg) => {
+  if (msg.destinationName === T_TELEM) {
+    try {
+      const d   = JSON.parse(msg.payloadString);
+      const lat = parseFloat(d.lat);
+      const lng = parseFloat(d.lng);
+      const sat = parseInt(d.sat);
+      document.getElementById('lat').textContent = isNaN(lat) ? '—' : lat.toFixed(6);
+      document.getElementById('lng').textContent = isNaN(lng) ? '—' : lng.toFixed(6);
+      document.getElementById('sat').textContent = isNaN(sat) ? '—' : sat;
+      if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) {
+        actualizarMapa(lat, lng);
+        addLog(`GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)} (${sat} sat)`, 'l-gps');
+      }
+    } catch(e) { addLog('Error telemetría: ' + e.message, 'l-err'); }
+  }
+};
+
+function conectarMQTT() {
+  setEstado('Conectando…', '#d29922');
+  mqtt.connect({
+    onSuccess() {
+      setEstado('Conectado ✓', '#3fb950');
+      addLog('MQTT conectado a ' + BROKER, 'l-ok');
+      mqtt.subscribe(T_TELEM);
+    },
+    onFailure(e) {
+      setEstado('Error MQTT', '#da3633');
+      addLog('Fallo MQTT: ' + (e.errorMessage || '?'), 'l-err');
+      setTimeout(conectarMQTT, 8000);
+    },
+    useSSL: false
+  });
+}
+conectarMQTT();
+
+function enviar(cmd) {
+  if (!mqtt.isConnected()) { addLog('Sin conexión · ignorado: ' + cmd, 'l-err'); return; }
+  const m = new Paho.MQTT.Message(cmd);
+  m.destinationName = T_CONTROL;
+  mqtt.send(m);
+  addLog('→ ' + cmd, 'l-cmd');
+}
+
+// ── Botones táctiles ─────────────────────────────────────────────────
+function presionar(cmd, btn) { btn.classList.add('pressed'); enviar(cmd); }
+function soltar(btn)         { btn.classList.remove('pressed'); }
+
+// ── Teclado ──────────────────────────────────────────────────────────
+const TECLAS = {
+  ArrowUp:'adelante', ArrowDown:'atras',
+  ArrowLeft:'izquierda', ArrowRight:'derecha', Space:'detener'
+};
+const IDS = {
+  adelante:'btn-adelante', atras:'btn-atras',
+  izquierda:'btn-izquierda', derecha:'btn-derecha', detener:'btn-detener'
+};
+document.addEventListener('keydown', e => {
+  const cmd = TECLAS[e.code];
+  if (!cmd) return;
+  e.preventDefault();
+  enviar(cmd);
+  const el = document.getElementById(IDS[cmd]);
+  if (el) { el.classList.add('pressed'); setTimeout(() => el.classList.remove('pressed'), 140); }
+});
+
+// ── Cámara VDO.Ninja ─────────────────────────────────────────────────
+function conectarCamara() {
+  const room = document.getElementById('vdo-room').value.trim();
+  if (!room) { addLog('Ingresa un Room ID de VDO.Ninja', 'l-err'); return; }
+
+  // URL de solo vista (viewer) — sin cámara ni micrófono del navegador
+  const url = `https://vdo.ninja/?room=${encodeURIComponent(room)}&view&autostart&muted`;
+  document.getElementById('cam-iframe').src = url;
+  document.getElementById('cam-overlay').classList.add('hidden');
+  addLog('Cámara → VDO.Ninja room: ' + room, 'l-ok');
+}
+
+// ── Mapa GPS ──────────────────────────────────────────────────────────
+let mapaListo = false;
+function actualizarMapa(lat, lng) {
+  const iframe = document.getElementById('mapa-iframe');
+  const ph     = document.getElementById('mapa-ph');
+  const link   = document.getElementById('mapa-link');
+
+  const url = `https://www.openstreetmap.org/export/embed.html?bbox=${lng-.002},${lat-.002},${lng+.002},${lat+.002}&layer=mapnik&marker=${lat},${lng}`;
+  iframe.src = url;
+  ph.style.display    = 'none';
+  iframe.style.display = 'block';
+
+  link.href         = `https://www.google.com/maps?q=${lat},${lng}`;
+  link.style.display = 'block';
+}
+</script>
+</body>
+</html>
